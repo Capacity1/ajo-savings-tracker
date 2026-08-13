@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ajo Savings Tracker | Babandi</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --primary: #16a34a;
+    --secondary: #2563eb;
+    --collector: #f59e0b;
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --text: #1e293b;
+  }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Poppins', sans-serif; }
+  body { background: var(--bg); color: var(--text); padding: 20px; }
+  .container { max-width: 900px; margin: auto; }
+  header { text-align: center; margin-bottom: 30px; }
+  header h1 { color: var(--primary); font-size: 2.2rem; }
+  header p { color: #64748b; }
+
+  .card { background: var(--card); padding: 25px; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+  input { padding: 12px; border: 1px solid #cbd5e1; border-radius: 10px; width: 100%; font-size: 1rem; }
+  button { padding: 12px 18px; border: none; border-radius: 10px; background: var(--primary); color: white; font-weight: 600; cursor: pointer; transition: 0.2s; }
+  button:hover { opacity: 0.9; transform: translateY(-1px); }
+  button.secondary { background: var(--secondary); }
+  button.collector { background: var(--collector); }
+  button.danger { background: #ef4444; padding: 6px 10px; font-size: 0.8rem; }
+
+  .group-card { border-left: 5px solid var(--primary); }
+  .group-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 15px; }
+  .stat-box { background: #f1f5f9; padding: 12px 15px; border-radius: 10px; text-align: center; }
+  .stat-box b { font-size: 1.3rem; color: var(--primary); }
+  .collector-box { background: #fef3c7; border: 2px dashed var(--collector); }
+  .collector-box b { color: var(--collector); }
+
+  .member { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid #e2e8f0; }
+  .member.collected { background: #fef3c7; }
+  .paid-badge { background: #dcfce7; color: var(--primary); padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: 600; }
+  .collected-badge { background: var(--collector); color: white; padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: 600; }
+  
+  .history { margin-top: 15px; max-height: 200px; overflow-y: auto; }
+  .history-item { font-size: 0.9rem; padding: 8px; background: #f8fafc; border-radius: 8px; margin-bottom: 5px; }
+  
+  @media(max-width: 700px){ .grid { grid-template-columns: 1fr; } .stats { grid-template-columns: 1fr; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>💰 Ajo Savings Tracker</h1>
+    <p>Track contributions + Who collects each week</p>
+  </header>
+
+  <div class="card">
+    <h3>Create New Ajo Group</h3>
+    <div class="grid">
+      <input type="text" id="groupName" placeholder="Group Name e.g. HABU Ajo">
+      <input type="number" id="amount" placeholder="Weekly Amount ₦ e.g. 2500">
+    </div>
+    <button onclick="createGroup()" style="margin-top: 15px; width: 100%;">+ Create Group</button>
+  </div>
+
+  <div id="groupsList"></div>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, arrayUnion, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyD3GIdn8oBiC_NgyvTWUXE5ttYhqcbBaAo",
+    authDomain: "ajo-savings-tracker-f24ec.firebaseapp.com",
+    projectId: "ajo-savings-tracker-f24ec",
+    storageBucket: "ajo-savings-tracker-f24ec.firebasestorage.app",
+    messagingSenderId: "148924791248",
+    appId: "1:148924791248:web:a07b4088dbf3556b4d61d5",
+    measurementId: "G-JVKM2DCPK9"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  const defaultMembers = [
+    {name: "Abdullahi Babandi"}, {name: "Amina Nasir"}, 
+    {name: "Faruqu Umar"}, {name: "Abba Ibrahim"}, {name: "Abdullahi Ahmad"}
+  ];
+
+  window.createGroup = async function() {
+    const name = document.getElementById('groupName').value.trim();
+    const amount = document.getElementById('amount').value;
+    if(!name || !amount) return alert("Please fill group name and amount");
+    
+    await addDoc(collection(db, "groups"), {
+      name, 
+      weeklyAmount: Number(amount), 
+      members: defaultMembers, 
+      payments: [],
+      collections: [], // NEW: track who collected
+      currentCollectorIndex: 0, // NEW: who is next
+      createdAt: new Date()
+    });
+    document.getElementById('groupName').value = "";
+    document.getElementById('amount').value = "";
+  }
+
+  window.addMember = async function(groupId) {
+    const name = prompt("Enter new member name:");
+    if(!name) return;
+    await updateDoc(doc(db, "groups", groupId), {
+      members: arrayUnion({name: name})
+    });
+  }
+
+  window.recordPayment = async function(groupId, memberName, weeklyAmount) {
+    await updateDoc(doc(db, "groups", groupId), {
+      payments: arrayUnion({member: memberName, amount: weeklyAmount, date: new Date().toLocaleDateString('en-GB')})
+    });
+  }
+
+  // NEW: Mark as collector for this week
+  window.markCollected = async function(groupId, memberName, amount, nextIndex) {
+    await updateDoc(doc(db, "groups", groupId), {
+      collections: arrayUnion({member: memberName, amount: amount, date: new Date().toLocaleDateString('en-GB')}),
+      currentCollectorIndex: nextIndex
+    });
+  }
+
+  window.deleteGroup = async function(groupId) {
+    if(confirm("Delete this group?")) await deleteDoc(doc(db, "groups", groupId));
+  }
+
+  const groupsList = document.getElementById('groupsList');
+  onSnapshot(collection(db, "groups"), (snapshot) => {
+    groupsList.innerHTML = "";
+    snapshot.forEach((docSnap) => {
+      const g = docSnap.data();
+      const totalExpected = g.members.length * g.weeklyAmount;
+      const currentCollector = g.members[g.currentCollectorIndex || 0];
+      const nextIndex = (g.currentCollectorIndex + 1) % g.members.length;
+      
+      let memberTotals = {};
+      g.members.forEach(m => memberTotals[m.name] = 0);
+      g.payments.forEach(p => memberTotals[p.member] = (memberTotals[p.member] || 0) + p.amount);
+
+      let membersHTML = "";
+      g.members.forEach((member, index) => {
+        let paid = memberTotals[member.name] || 0;
+        let isCollector = currentCollector && member.name === currentCollector.name;
+        membersHTML += `
+          <div class="member ${isCollector ? 'collected' : ''}">
+            <div>
+              <b>${member.name}</b> ${isCollector ? '<span class="collected-badge">NEXT TO COLLECT</span>' : ''}
+              <div class="paid-badge">Paid: ₦${paid.toLocaleString()}</div>
+            </div>
+            <div>
+              <button class="secondary" onclick="recordPayment('${docSnap.id}','${member.name}', ${g.weeklyAmount})">Pay ₦${g.weeklyAmount}</button>
+              ${isCollector ? `<button class="collector" onclick="markCollected('${docSnap.id}','${member.name}', ${totalExpected}, ${nextIndex})">Mark Collected ₦${totalExpected}</button>` : ''}
+            </div>
+          </div>
+        `
+      });
+
+      let historyHTML = g.payments.slice(-5).reverse().map(p => 
+        `<div class="history-item">PAYMENT: ₦${p.amount.toLocaleString()} from <b>${p.member}</b> on ${p.date}</div>`
+      ).join("");
+      
+      let collectionHTML = g.collections.slice(-5).reverse().map(c => 
+        `<div class="history-item">COLLECTED: ₦${c.amount.toLocaleString()} by <b>${c.member}</b> on ${c.date}</div>`
+      ).join("");
+
+      let totalCollected = g.payments.reduce((sum, p) => sum + p.amount, 0);
+      
+      groupsList.innerHTML += `
+        <div class="card group-card">
+          <div class="group-header">
+            <h2>${g.name}</h2>
+            <button class="danger" onclick="deleteGroup('${docSnap.id}')">Delete</button>
+          </div>
+          <div class="stats">
+            <div class="stat-box"><div>Weekly</div><b>₦${g.weeklyAmount.toLocaleString()}</b></div>
+            <div class="stat-box"><div>Total Pot</div><b>₦${totalExpected.toLocaleString()}</b></div>
+            <div class="stat-box collector-box"><div>Next Collector</div><b>${currentCollector ? currentCollector.name : 'N/A'}</b></div>
+          </div>
+          <button onclick="addMember('${docSnap.id}')">+ Add Member</button>
+          <h4 style="margin-top:15px;">Members</h4>
+          ${membersHTML}
+          <h4 style="margin-top:15px;">History</h4>
+          <div class="history">${collectionHTML + historyHTML || "No activity yet"}</div>
+        </div>
+      `;
+    });
+  });
+</script>
+</body>
+</html>
